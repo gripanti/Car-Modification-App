@@ -12,10 +12,22 @@ The estimates use two simple ideas:
 These are rough estimates, not actual results.
 
 Tuning rules used by the site:
-  * Only one tune can be installed at a time (Stage 1 OR Stage 2).
+  * Only one tune can be installed at a time, so the tune is picked
+    from a drop-down (SelectBox).
   * A Stage 2 tune is calibrated for a downpipe, so it requires one.
   * A downpipe only makes half its power without a tune, because the
     car's computer is not calibrated to use the extra exhaust flow.
+
+Changes made after user testing:
+  * The modification page is split into three steps. The parts are put
+    into small groups (air going in, air going out, ignition) and each
+    one says what it does so the page is less confusing.
+  * The two tune checkboxes were changed to one drop-down so only one
+    tune can be picked.
+  * Three new mods were added (charge pipe, intercooler, light wheels).
+  * The home page shows the steps for how to use the site, the input page
+    says decimals are fine, and the site now has colors and fonts
+    (see style_website).
 """
 from dataclasses import dataclass
 from drafter import *
@@ -24,11 +36,17 @@ from bakery import assert_equal
 
 @dataclass
 class Modification:
-    """One upgrade that can be added onto the car."""
+    """
+    One upgrade that can be added onto the car.
+    The category tells the site where the mod goes on the modification
+    page.
+    """
     name: str
     hp_gain: int
     weight_change: int
     selected: bool
+    category: str
+    description: str
 
 
 @dataclass
@@ -51,13 +69,34 @@ class State:
 def make_default_mods() -> list[Modification]:
     """Return a fresh list of the BMW modifications the site offers."""
     return [
-        Modification("Cold Air Intake", 10, -5, False),
-        Modification("Exhaust", 15, -20, False),
-        Modification("Stage 1 Tune", 60, 0, False),
-        Modification("Stage 2 Tune", 100, 0, False),
-        Modification("Downpipe", 25, -10, False),
-        Modification("Spark Plugs", 5, 0, False),
-        Modification("Weight Reduction", 0, -100, False),
+        Modification("Stage 1 Tune", 60, 0, False, "Tune",
+                     "Reprograms the engine computer for more boost. "
+                     "Works on a stock car."),
+        Modification("Stage 2 Tune", 100, 0, False, "Tune",
+                     "A stronger program that makes more power. "
+                     "Requires a downpipe."),
+        Modification("Cold Air Intake", 10, -5, False, "Intake",
+                     "Lets the engine breathe in cooler, denser air."),
+        Modification("Charge Pipe", 10, -3, False, "Intake",
+                     "A stronger pipe that carries boosted air into the "
+                     "engine."),
+        Modification("Upgraded Intercooler", 15, 10, False, "Intake",
+                     "Cools the boosted air so the engine makes more "
+                     "power. Adds a little weight."),
+        Modification("Downpipe", 25, -10, False, "Exhaust",
+                     "Replaces the restrictive pipe after the turbo. "
+                     "Only makes full power with a tune."),
+        Modification("Exhaust", 15, -20, False, "Exhaust",
+                     "Lets exhaust gases leave the engine more freely."),
+        Modification("Spark Plugs", 5, 0, False, "Ignition",
+                     "Colder plugs that handle the extra boost from a "
+                     "tune."),
+        Modification("Lightweight Wheels", 0, -40, False, "Weight",
+                     "Lighter wheels cut weight and help the car "
+                     "accelerate."),
+        Modification("Weight Reduction", 0, -100, False, "Weight",
+                     "Removes extra parts such as the spare tire and "
+                     "sound deadening."),
     ]
 
 
@@ -71,7 +110,7 @@ def make_field_name(mod_name: str) -> str:
     return mod_name.lower().replace(" ", "_")
 
 assert_equal(make_field_name("Cold Air Intake"), "cold_air_intake")
-assert_equal(make_field_name("Stage 2 Tune"), "stage_2_tune")
+assert_equal(make_field_name("Upgraded Intercooler"), "upgraded_intercooler")
 assert_equal(make_field_name("Exhaust"), "exhaust")
 
 
@@ -87,6 +126,7 @@ def is_positive_number(text: str) -> bool:
 
 assert_equal(is_positive_number("400"), True)
 assert_equal(is_positive_number("4.2"), True)
+assert_equal(is_positive_number("100.0"), True)
 assert_equal(is_positive_number("0"), False)
 assert_equal(is_positive_number("-5"), False)
 assert_equal(is_positive_number("fast"), False)
@@ -101,20 +141,65 @@ def is_mod_selected(mods: list[Modification], mod_name: str) -> bool:
     return False
 
 assert_equal(is_mod_selected(make_default_mods(), "Stage 1 Tune"), False)
-assert_equal(is_mod_selected([Modification("Stage 1 Tune", 60, 0, True)],
-                             "Stage 1 Tune"), True)
-assert_equal(is_mod_selected([Modification("Exhaust", 15, -20, True)],
-                             "Downpipe"), False)
+assert_equal(is_mod_selected(
+    [Modification("Stage 1 Tune", 60, 0, True, "Tune", "")],
+    "Stage 1 Tune"), True)
+assert_equal(is_mod_selected(
+    [Modification("Exhaust", 15, -20, True, "Bolt-On", "")],
+    "Downpipe"), False)
+
+
+def mods_in_category(mods: list[Modification],
+                     category: str) -> list[Modification]:
+    """Go through the mods and return only the ones in the given category."""
+    matches = []
+    for mod in mods:
+        if mod.category == category:
+            matches.append(mod)
+    return matches
+
+assert_equal(len(mods_in_category(make_default_mods(), "Tune")), 2)
+assert_equal(len(mods_in_category(make_default_mods(), "Intake")), 3)
+assert_equal(len(mods_in_category(make_default_mods(), "Exhaust")), 2)
+assert_equal(len(mods_in_category(make_default_mods(), "Ignition")), 1)
+assert_equal(len(mods_in_category(make_default_mods(), "Weight")), 2)
+assert_equal(mods_in_category(make_default_mods(), "Paint"), [])
+
+
+def tune_options(mods: list[Modification]) -> list[str]:
+    """
+    Make the list of choices for the tune drop down.
+    No Tune is always the default choice.
+    """
+    options = ["No Tune"]
+    for mod in mods_in_category(mods, "Tune"):
+        options.append(mod.name)
+    return options
+
+assert_equal(tune_options(make_default_mods()),
+             ["No Tune", "Stage 1 Tune", "Stage 2 Tune"])
+
+
+def current_tune(mods: list[Modification]) -> str:
+    """Find which tune is selected. If there isn't one, return "No Tune"."""
+    for mod in mods_in_category(mods, "Tune"):
+        if mod.selected:
+            return mod.name
+    return "No Tune"
+
+assert_equal(current_tune(make_default_mods()), "No Tune")
+assert_equal(current_tune(
+    [Modification("Stage 2 Tune", 100, 0, True, "Tune", "")]),
+    "Stage 2 Tune")
 
 
 def has_any_tune(mods: list[Modification]) -> bool:
-    """Check whether either the Stage 1 or the Stage 2 tune is selected."""
-    return (is_mod_selected(mods, "Stage 1 Tune")
-            or is_mod_selected(mods, "Stage 2 Tune"))
+    """Check if the user picked a tune."""
+    return current_tune(mods) != "No Tune"
 
 assert_equal(has_any_tune(make_default_mods()), False)
-assert_equal(has_any_tune([Modification("Stage 2 Tune", 100, 0, True)]),
-             True)
+assert_equal(has_any_tune(
+    [Modification("Stage 2 Tune", 100, 0, True, "Tune", "")]), True)
 
 
 def count_selected(mods: list[Modification]) -> int:
@@ -126,37 +211,37 @@ def count_selected(mods: list[Modification]) -> int:
     return total
 
 assert_equal(count_selected(make_default_mods()), 0)
-assert_equal(count_selected([Modification("Exhaust", 15, -20, True),
-                             Modification("Spark Plugs", 5, 0, False)]), 1)
+assert_equal(count_selected(
+    [Modification("Exhaust", 15, -20, True, "Bolt-On", ""),
+     Modification("Spark Plugs", 5, 0, False, "Bolt-On", "")]), 1)
 
 
 def check_mod_choices(mods: list[Modification]) -> str:
     """
-    Check the selected mods against the tuning rules. Return an error
-    message describing the problem, or an empty string if everything is good.
+    Check the user's mods with the tuning rules. If something is wrong,
+    return an error message that tells the user how to fix it. If everything
+    is good, it returns an empty string.
     """
     if count_selected(mods) == 0:
-        return "Please select at least one modification."
-    if (is_mod_selected(mods, "Stage 1 Tune")
-            and is_mod_selected(mods, "Stage 2 Tune")):
-        return "Please pick only one tune: Stage 1 or Stage 2."
+        return ("Please choose a tune or tick at least one part before "
+                "calculating.")
     if (is_mod_selected(mods, "Stage 2 Tune")
             and not is_mod_selected(mods, "Downpipe")):
-        return "A Stage 2 tune requires a downpipe."
+        return ("A Stage 2 tune needs a downpipe. Tick Downpipe in Step B, "
+                "or change the tune to Stage 1.")
     return ""
 
 assert_equal(check_mod_choices(make_default_mods()),
-             "Please select at least one modification.")
-assert_equal(check_mod_choices([Modification("Stage 1 Tune", 60, 0, True),
-                                Modification("Stage 2 Tune", 100, 0, True),
-                                Modification("Downpipe", 25, -10, True)]),
-             "Please pick only one tune: Stage 1 or Stage 2.")
-assert_equal(check_mod_choices([Modification("Stage 2 Tune", 100, 0, True),
-                                Modification("Downpipe", 25, -10, False)]),
-             "A Stage 2 tune requires a downpipe.")
-assert_equal(check_mod_choices([Modification("Stage 2 Tune", 100, 0, True),
-                                Modification("Downpipe", 25, -10, True)]),
-             "")
+             "Please choose a tune or tick at least one part before "
+             "calculating.")
+assert_equal(check_mod_choices(
+    [Modification("Stage 2 Tune", 100, 0, True, "Tune", ""),
+     Modification("Downpipe", 25, -10, False, "Bolt-On", "")]),
+    "A Stage 2 tune needs a downpipe. Tick Downpipe in Step B, "
+    "or change the tune to Stage 1.")
+assert_equal(check_mod_choices(
+    [Modification("Stage 2 Tune", 100, 0, True, "Tune", ""),
+     Modification("Downpipe", 25, -10, True, "Bolt-On", "")]), "")
 
 
 def total_hp_gain(mods: list[Modification]) -> int:
@@ -175,16 +260,20 @@ def total_hp_gain(mods: list[Modification]) -> int:
     return total
 
 assert_equal(total_hp_gain(make_default_mods()), 0)
-assert_equal(total_hp_gain([Modification("Downpipe", 25, -10, True)]), 12)
-assert_equal(total_hp_gain([Modification("Downpipe", 25, -10, True),
-                            Modification("Stage 1 Tune", 60, 0, True)]), 85)
-assert_equal(total_hp_gain([Modification("Downpipe", 25, -10, True),
-                            Modification("Stage 2 Tune", 100, 0, True)]), 125)
+assert_equal(total_hp_gain(
+    [Modification("Downpipe", 25, -10, True, "Bolt-On", "")]), 12)
+assert_equal(total_hp_gain(
+    [Modification("Downpipe", 25, -10, True, "Bolt-On", ""),
+     Modification("Stage 1 Tune", 60, 0, True, "Tune", "")]), 85)
+assert_equal(total_hp_gain(
+    [Modification("Downpipe", 25, -10, True, "Bolt-On", ""),
+     Modification("Stage 2 Tune", 100, 0, True, "Tune", "")]), 125)
 
 
 def total_weight_change(mods: list[Modification]) -> int:
-    """Add up the weight change of every selected modification.
-       Weight is given in pounds.
+    """
+    Add up the weight change of every selected modification.
+    Weight is given in pounds.
     """
     total = 0
     for mod in mods:
@@ -193,9 +282,9 @@ def total_weight_change(mods: list[Modification]) -> int:
     return total
 
 assert_equal(total_weight_change(make_default_mods()), 0)
-assert_equal(total_weight_change([Modification("Exhaust", 15, -20, True),
-                                  Modification("Weight Reduction", 0, -100,
-                                               True)]), -120)
+assert_equal(total_weight_change(
+    [Modification("Exhaust", 15, -20, True, "Bolt-On", ""),
+     Modification("Weight Reduction", 0, -100, True, "Weight", "")]), -120)
 
 
 def power_to_weight(hp: int, weight: int) -> float:
@@ -251,20 +340,88 @@ def selected_mod_names(mods: list[Modification]) -> list[str]:
     return names
 
 assert_equal(selected_mod_names(make_default_mods()), [])
-assert_equal(selected_mod_names([Modification("Exhaust", 15, -20, True),
-                                 Modification("Spark Plugs", 5, 0, False)]),
-                                 ["Exhaust"])
+assert_equal(selected_mod_names(
+    [Modification("Exhaust", 15, -20, True, "Bolt-On", ""),
+     Modification("Spark Plugs", 5, 0, False, "Bolt-On", "")]),
+    ["Exhaust"])
 
 
-def describe_mod(mod: Modification) -> str:
-    """Return a short label for a modification's checkbox."""
+def mod_label(mod: Modification) -> str:
+    """
+    Make a short label with the mod's name and how much hp and weight
+    it adds or takes away (very short  decription).
+    """
     return (mod.name + " (+" + str(mod.hp_gain) + " hp, "
             + str(mod.weight_change) + " lb)")
 
-assert_equal(describe_mod(Modification("Exhaust", 15, -20, False)),
+assert_equal(mod_label(Modification("Exhaust", 15, -20, False, "Exhaust",
+                                    "")),
              "Exhaust (+15 hp, -20 lb)")
-assert_equal(describe_mod(Modification("Stage 2 Tune", 100, 0, False)),
-             "Stage 2 Tune (+100 hp, 0 lb)")
+
+
+def describe_mod(mod: Modification) -> str:
+    """
+    Make a full label for a mod with its name, hp and weight change,
+    and what the mod does (long description).
+    """
+    return mod_label(mod) + ": " + mod.description
+
+assert_equal(describe_mod(Modification("Exhaust", 15, -20, False, "Bolt-On",
+                                       "Lets gases out.")),
+             "Exhaust (+15 hp, -20 lb): Lets gases out.")
+assert_equal(describe_mod(Modification("Stage 2 Tune", 100, 0, False,
+                                       "Tune", "Needs a downpipe.")),
+             "Stage 2 Tune (+100 hp, 0 lb): Needs a downpipe.")
+
+
+def describe_all(mods: list[Modification]) -> list[str]:
+    """Make the full label for every mod in the list."""
+    labels = []
+    for mod in mods:
+        labels.append(describe_mod(mod))
+    return labels
+
+assert_equal(describe_all([]), [])
+assert_equal(describe_all([Modification("Exhaust", 15, -20, False,
+                                        "Bolt-On", "Lets gases out.")]),
+             ["Exhaust (+15 hp, -20 lb): Lets gases out."])
+
+
+def checkbox_rows(mods: list[Modification]) -> list:
+    """
+    Make the checkbox rows for a group of mods. Each mod gets two lines containing
+    the checkbox with its name and numbers, then what the mod does under it.
+    A linebreak is used to space out the options so that they are not side by side.
+    """
+    rows = []
+    for mod in mods:
+        rows.append(CheckBox(make_field_name(mod.name), mod.selected))
+        rows.append(mod_label(mod))
+        rows.append(LineBreak())
+        rows.append(mod.description)
+        rows.append(LineBreak())
+    return rows
+
+assert_equal(checkbox_rows([]), [])
+assert_equal(checkbox_rows([Modification("Exhaust", 15, -20, True,
+                                         "Exhaust", "Lets gases out.")]),
+             [CheckBox("exhaust", True), "Exhaust (+15 hp, -20 lb)",
+              LineBreak(), "Lets gases out.", LineBreak()])
+
+
+def part_group(mods: list[Modification], title: str,
+               category: str) -> list:
+    """
+    Make a small heading for a group of parts and put
+    the checkboxes for those parts under it.
+    """
+    return [Header(title, 4)] + checkbox_rows(mods_in_category(mods,
+                                                                category))
+
+assert_equal(part_group(make_default_mods(), "Paint", "Paint"),
+             [Header("Paint", 4)])
+assert_equal(len(part_group(make_default_mods(), "Ignition", "Ignition")),
+             6)
 
 
 def performance_verdict(state: State) -> str:
@@ -311,8 +468,9 @@ assert_equal(site_links(),
 
 def about_section() -> list:
     """
-    Return the "About This Site" content shown on the home page, built
-    from the same helpers that set_site_information uses.
+    Make the "About This Site" section for the home page.
+    It uses the same helper functions as set_site_information so the
+    information always matches.
     """
     return [
         Header("About This Site", 3),
@@ -333,20 +491,51 @@ assert_equal(about_section()[1], Header("Author", 4))
 assert_equal(about_section()[2], "Grayden Ripanti")
 
 
+def how_it_works() -> list[str]:
+    """The three steps on the home page that explain how to use the site."""
+    return ["Enter your BMW's stock horsepower, weight, 0-60 time, "
+            "and top speed.",
+            "Pick a tune and any parts you are thinking about adding.",
+            "See your estimated new numbers next to your stock numbers."]
+
+assert_equal(len(how_it_works()), 3)
+
+
+def style_website() -> None:
+    """
+    Adds colors and fonts to the website.
+    I used an advanced technique here. add_website_css is a drafter function
+    that adds colors, fonts, and spacing. The first part
+    picks what gets styled (ex. "button" or "h1")
+    and the second part is the styles that get applied.
+    This function does not get unit tested because
+    it only changes how the site looks and has no other function.
+    """
+    add_website_css("body", "font-family: Arial, Helvetica, sans-serif; "
+                    "background-color: #f4f6f9; color: #1a1a1a;")
+    add_website_css("h1, h2, h3", "color: #1c69d4;")
+    add_website_css("button", "background-color: #1c69d4; color: white; "
+                    "border: none; border-radius: 6px; "
+                    "padding: 8px 16px; margin: 4px;")
+    add_website_css("table", "border-collapse: collapse; "
+                    "background-color: white;")
+    add_website_css("th, td", "border: 1px solid #c8d1dc; "
+                    "padding: 6px 12px;")
+
+
 # Routes
 
 @route
 def index(state: State) -> Page:
     """
-    Home page: introduces ModMyRide.
-    The site information is shown at the bottom of this page.
+    Home page: introduces my app and shows the steps for how to use it.
+    The site information is at the bottom of this page.
     """
     content = [
         Header("ModMyRide"),
         "The BMW Performance Calculator",
-        "Enter your car's stock numbers, choose your mods, and see an "
-        "estimate of your new horsepower, power-to-weight ratio, "
-        "0-60 time, and top speed.",
+        Header("How It Works", 3),
+        NumberedList(how_it_works()),
         Button("Get Started", car_input_page),
     ]
     content.extend(about_section())
@@ -355,14 +544,18 @@ def index(state: State) -> Page:
 
 @route
 def car_input_page(state: State) -> Page:
-    """Input page: the user types in the car's stock performance numbers.
-       The user is also given the option to move to the next page
-       or go back home.
     """
-    content = [Header("Enter Your Car's Stock Stats", 2)]
+    On the input page, the user types in the car's stock performance numbers.
+    The user is also given the option to move to the next page
+    or go back home.
+    """
+    content = [Header("Step 1 of 2: Enter Your Car's Stock Stats", 2)]
     if state.error_message != "":
         content.append("Error: " + state.error_message)
     content.extend([
+        "Tip: you can find these numbers in your owner's manual or on "
+        "BMW's website. Whole numbers and decimals (like 4.4 or 155.0) "
+        "both work.",
         "Horsepower:", TextBox("horsepower", str(state.car_hp)),
         "Weight (lb):", TextBox("weight", str(state.car_weight)),
         "0-60 MPH time (seconds):",
@@ -398,52 +591,76 @@ def save_car_stats(state: State, horsepower: str, weight: str,
 
 @route
 def modification_page(state: State) -> Page:
-    """Modification page: one CheckBox for each available upgrade.
-       The user will have the option to calculate the performance results
-       or go back to car stats.
     """
-    content = [Header("Choose Your Modifications", 2)]
+    On the mod page, the user picks a tune from the drop-down and checks
+    off any parts they want. The parts are split into small groups so the
+    page isn't cluttered, and each one says what it does.
+    The user will have the option to calculate the performance results
+    or go back to car stats.
+    """
+    mods = state.selected_mods
+    content = [Header("Step 2 of 2: Choose Your Modifications", 2)]
     if state.error_message != "":
         content.append("Error: " + state.error_message)
-    content.append("Tips: pick only one tune. A Stage 2 tune requires a "
-                   "downpipe, and a downpipe only makes full power with "
-                   "a tune.")
-    for mod in state.selected_mods:
-        content.append(CheckBox(make_field_name(mod.name), mod.selected))
-        content.append(describe_mod(mod))
+        content.append(LineBreak())
+    content.extend([
+        "Work through the three steps below, then click Calculate Results. "
+        "Every step is optional, but you need to pick at least one mod.",
+        Header("Step A: Pick a Tune (optional)", 3),
+        "A tune reprograms the car's computer. You can only install one. "
+        "Not sure? Stage 1 is the safe choice for a car with no other "
+        "mods.",
+        SelectBox("tune", tune_options(mods), current_tune(mods)),
+        BulletedList(describe_all(mods_in_category(mods, "Tune"))),
+        Header("Step B: Add Bolt-On Parts (optional)", 3),
+        "Tick every part you want to add.",
+    ])
+    content.extend(part_group(mods, "Air Going In", "Intake"))
+    content.extend(part_group(mods, "Air Going Out", "Exhaust"))
+    content.extend(part_group(mods, "Ignition", "Ignition"))
+    content.append(Header("Step C: Reduce Weight (optional)", 3))
+    content.extend(checkbox_rows(mods_in_category(mods, "Weight")))
     content.append(Button("Calculate Results", select_modification))
     content.append(Button("Back to Car Stats", car_input_page))
     return Page(state, content)
 
 
 @route
-def select_modification(state: State, cold_air_intake: bool, exhaust: bool,
-                        stage_1_tune: bool, stage_2_tune: bool,
-                        downpipe: bool, spark_plugs: bool,
+def select_modification(state: State, tune: str, cold_air_intake: bool,
+                        charge_pipe: bool, upgraded_intercooler: bool,
+                        downpipe: bool, exhaust: bool, spark_plugs: bool,
+                        lightweight_wheels: bool,
                         weight_reduction: bool) -> Page:
     """
-    Save which checkboxes were ticked. If the choices break a tuning rule,
-    send the user back to the modification page with an error. If not,
-    calculate the results.
+    Save the tune the user picked and which checkboxes were ticked. If the
+    choices break a tuning rule, send the user back to the modification page
+    with an error. If not, calculate the results.
     """
     """
-    A dictionary is used here. Drafter passes each checkbox in as its own
-    True/False parameter.
+    A dictionary is used here which is an advanced technique. Drafter passes each
+    checkbox in as its own true or false parameter.
     To copy those values onto the matching Modification objects, this
     dictionary pairs each checkbox's name with whether it was ticked.
     For example, choices["exhaust"] gives back the value of the
     exhaust parameter. The loop below turns each mod's name into its
-    checkbox name with
-    make_field_name (ex. "Cold Air Intake" -> "cold_air_intake"),
-    looks that name up in the dictionary, and saves the True/False result
-    in mod.selected.
+    checkbox name with make_field_name
+    (ex. "Cold Air Intake" -> "cold_air_intake"), looks that name up in
+    the dictionary, and saves the True/False result in mod.selected.
+    The tunes come from the drop-down instead, so a tune is only
+    selected if its name matches what the user picked.
     """
-    choices = {"cold_air_intake": cold_air_intake, "exhaust": exhaust,
-               "stage_1_tune": stage_1_tune, "stage_2_tune": stage_2_tune,
-               "downpipe": downpipe, "spark_plugs": spark_plugs,
+    choices = {"cold_air_intake": cold_air_intake,
+               "charge_pipe": charge_pipe,
+               "upgraded_intercooler": upgraded_intercooler,
+               "downpipe": downpipe, "exhaust": exhaust,
+               "spark_plugs": spark_plugs,
+               "lightweight_wheels": lightweight_wheels,
                "weight_reduction": weight_reduction}
     for mod in state.selected_mods:
-        mod.selected = choices[make_field_name(mod.name)]
+        if mod.category == "Tune":
+            mod.selected = mod.name == tune
+        else:
+            mod.selected = choices[make_field_name(mod.name)]
     problem = check_mod_choices(state.selected_mods)
     if problem != "":
         state.error_message = problem
@@ -519,22 +736,22 @@ def make_test_state() -> State:
 
 
 def make_stage_1_state() -> State:
-    """Return the test car with intake, exhaust, Stage 1 and downpipe."""
+    """Return the test car with Stage 1, intake, downpipe and exhaust."""
     mods = make_default_mods()
     mods[0].selected = True
-    mods[1].selected = True
     mods[2].selected = True
-    mods[4].selected = True
+    mods[5].selected = True
+    mods[6].selected = True
     return State(400, 4000, 4.0, 155, mods, 510, 110, 3965, 3.11, 168, "")
 
 
 def make_stage_2_state() -> State:
-    """Return the test car with intake, exhaust, Stage 2 and downpipe."""
+    """Return the test car with Stage 2, intake, downpipe and exhaust."""
     mods = make_default_mods()
-    mods[0].selected = True
     mods[1].selected = True
-    mods[3].selected = True
-    mods[4].selected = True
+    mods[2].selected = True
+    mods[5].selected = True
+    mods[6].selected = True
     return State(400, 4000, 4.0, 155, mods, 550, 150, 3965, 2.88, 172, "")
 
 
@@ -551,19 +768,21 @@ assert_equal(performance_verdict(no_gain_state),
 assert_equal(index(make_starting_state()), Page(make_starting_state(), [
     Header("ModMyRide"),
     "The BMW Performance Calculator",
-    "Enter your car's stock numbers, choose your mods, and see an "
-    "estimate of your new horsepower, power-to-weight ratio, "
-    "0-60 time, and top speed.",
+    Header("How It Works", 3),
+    NumberedList(how_it_works()),
     Button("Get Started", car_input_page),
 ] + about_section()))
 
-# car_input_page: header, 4 labels, 4 text boxes, 2 buttons
+# car_input_page: header, tip, 4 labels, 4 text boxes, 2 buttons
 assert_equal(car_input_page(make_test_state()).state, make_test_state())
-assert_equal(len(car_input_page(make_test_state()).content), 11)
+assert_equal(len(car_input_page(make_test_state()).content), 12)
 
 # save_car_stats: good input moves on and stores the numbers
 assert_equal(save_car_stats(make_starting_state(), "400", "4000", "4.0",
                             "155").state, make_test_state())
+# save_car_stats: decimals work too (my tester typed 100.0)
+assert_equal(save_car_stats(make_starting_state(), "400", "4000", "4.0",
+                            "155.0").state, make_test_state())
 # save_car_stats: bad input stays put and sets an error
 bad_input_state = make_starting_state()
 bad_input_state.error_message = ("All four values must be positive "
@@ -571,30 +790,43 @@ bad_input_state.error_message = ("All four values must be positive "
 assert_equal(save_car_stats(make_starting_state(), "abc", "4000", "4.0",
                             "155").state, bad_input_state)
 
-# modification_page: header, tip, 2 items per mod (7 mods), 2 buttons
-assert_equal(len(modification_page(make_test_state()).content), 18)
+# modification_page: counts everything on the page (headers, text, the
+# drop-down, 5 items for each of the 8 checkbox mods, and 2 buttons)
+assert_equal(len(modification_page(make_test_state()).content), 54)
 assert_equal(modification_page(make_test_state()).state, make_test_state())
+# modification_page: the drop-down starts on the tune the user already
+# picked
+assert_equal(SelectBox("tune", ["No Tune", "Stage 1 Tune", "Stage 2 Tune"],
+                       "Stage 1 Tune")
+             in modification_page(make_stage_1_state()).content, True)
 
 # select_modification: Stage 1 build
-assert_equal(select_modification(make_test_state(), True, True, True, False,
-                                 True, False, False).state,
+assert_equal(select_modification(make_test_state(), "Stage 1 Tune", True,
+                                 False, False, True, True, False, False,
+                                 False).state,
              make_stage_1_state())
 # select_modification: Stage 2 build
-assert_equal(select_modification(make_test_state(), True, True, False, True,
-                                 True, False, False).state,
+assert_equal(select_modification(make_test_state(), "Stage 2 Tune", True,
+                                 False, False, True, True, False, False,
+                                 False).state,
              make_stage_2_state())
 # select_modification: nothing chosen gives an error
 no_mods_state = make_test_state()
-no_mods_state.error_message = "Please select at least one modification."
-assert_equal(select_modification(make_test_state(), False, False, False,
-                                 False, False, False, False).state,
+no_mods_state.error_message = ("Please choose a tune or tick at least one "
+                               "part before calculating.")
+assert_equal(select_modification(make_test_state(), "No Tune", False, False,
+                                 False, False, False, False, False,
+                                 False).state,
              no_mods_state)
 # select_modification: Stage 2 without a downpipe gives an error
 no_downpipe_state = make_test_state()
-no_downpipe_state.selected_mods[3].selected = True
-no_downpipe_state.error_message = "A Stage 2 tune requires a downpipe."
-assert_equal(select_modification(make_test_state(), False, False, False,
-                                 True, False, False, False).state,
+no_downpipe_state.selected_mods[1].selected = True
+no_downpipe_state.error_message = ("A Stage 2 tune needs a downpipe. Tick "
+                                   "Downpipe in Step B, or change the tune "
+                                   "to Stage 1.")
+assert_equal(select_modification(make_test_state(), "Stage 2 Tune", False,
+                                 False, False, False, False, False, False,
+                                 False).state,
              no_downpipe_state)
 
 # calculate_performance
@@ -630,4 +862,5 @@ set_site_information(
     planning = site_planning(),
     links = site_links()
 )
+style_website()
 start_server(make_starting_state())
